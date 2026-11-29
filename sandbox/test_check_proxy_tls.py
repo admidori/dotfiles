@@ -1,17 +1,5 @@
 #!/usr/bin/env python3
-"""Focused behavioral tests for check_proxy_tls service selection and TLS interception.
-
-Verifies:
-- Explicit service selection (--service openai, --service antigravity, --service both)
-- Selecting antigravity contacts only Google OAuth and never OpenAI
-- Selecting openai contacts only OpenAI
-- Default behavior without arguments checks both endpoints
-- Failure exit and notification on unintercepted endpoints
-- Invalid service choice rejected via argparse SystemExit before network access
-- Proxy CA certificate issuer verification and mismatch handling
-- Safe handling of unsupported/credential-bearing proxy configurations
-- Secret-free connection error reporting
-"""
+"""Verify Antigravity preflight routing, TLS interception, and error reporting."""
 
 import importlib.util
 import io
@@ -35,42 +23,18 @@ def load_module(name: str, path: Path):
 check_proxy_tls = load_module("check_proxy_tls", CHECK_PROXY_TLS_PATH)
 
 
-class TestServiceSelectionBehavior(unittest.TestCase):
-    """Test CLI service selection and endpoint isolation."""
-
+class TestPreflightCLI(unittest.TestCase):
     @patch("check_proxy_tls.check_endpoint_issuer")
-    def test_antigravity_service_calls_only_google(self, mock_issuer):
+    def test_default_checks_antigravity_oauth(self, mock_issuer):
         mock_issuer.return_value = (True, "commonName=Docker Sandboxes Proxy CA")
 
-        exit_code = check_proxy_tls.main(["--service", "antigravity"])
+        buf = io.StringIO()
+        with patch("sys.stdout", buf):
+            exit_code = check_proxy_tls.main([])
+
         self.assertEqual(exit_code, 0)
         mock_issuer.assert_called_once_with("oauth2.googleapis.com", 443)
-
-    @patch("check_proxy_tls.check_endpoint_issuer")
-    def test_openai_service_calls_only_openai(self, mock_issuer):
-        mock_issuer.return_value = (True, "commonName=Docker Sandboxes Proxy CA")
-
-        exit_code = check_proxy_tls.main(["--service", "openai"])
-        self.assertEqual(exit_code, 0)
-        mock_issuer.assert_called_once_with("auth.openai.com", 443)
-
-    @patch("check_proxy_tls.check_endpoint_issuer")
-    def test_default_both_service_calls_both_endpoints(self, mock_issuer):
-        mock_issuer.return_value = (True, "commonName=Docker Sandboxes Proxy CA")
-
-        exit_code = check_proxy_tls.main([])
-        self.assertEqual(exit_code, 0)
-        self.assertEqual(mock_issuer.call_count, 2)
-        mock_issuer.assert_any_call("auth.openai.com", 443)
-        mock_issuer.assert_any_call("oauth2.googleapis.com", 443)
-
-    @patch("check_proxy_tls.check_endpoint_issuer")
-    def test_explicit_both_service_calls_both_endpoints(self, mock_issuer):
-        mock_issuer.return_value = (True, "commonName=Docker Sandboxes Proxy CA")
-
-        exit_code = check_proxy_tls.main(["--service", "both"])
-        self.assertEqual(exit_code, 0)
-        self.assertEqual(mock_issuer.call_count, 2)
+        self.assertIn("proxy_tls_intercepted: True", buf.getvalue())
 
     @patch("check_proxy_tls.check_endpoint_issuer")
     def test_failure_exit_when_unintercepted(self, mock_issuer):
@@ -78,7 +42,7 @@ class TestServiceSelectionBehavior(unittest.TestCase):
 
         buf = io.StringIO()
         with patch("sys.stdout", buf):
-            exit_code = check_proxy_tls.main(["--service", "antigravity"])
+            exit_code = check_proxy_tls.main([])
 
         self.assertEqual(exit_code, 1)
         output = buf.getvalue()
@@ -86,10 +50,10 @@ class TestServiceSelectionBehavior(unittest.TestCase):
         self.assertIn("STOP: Proxy interception check failed.", output)
 
     @patch("check_proxy_tls.check_endpoint_issuer")
-    def test_invalid_choice_rejected_before_network(self, mock_issuer):
+    def test_unknown_argument_rejected_before_network(self, mock_issuer):
         with patch("sys.stderr", io.StringIO()):
             with self.assertRaises(SystemExit) as cm:
-                check_proxy_tls.main(["--service", "invalid_choice"])
+                check_proxy_tls.main(["--unknown"])
 
         self.assertEqual(cm.exception.code, 2)
         mock_issuer.assert_not_called()
@@ -142,19 +106,17 @@ class TestTLSProxyVerification(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("commonName=Commercial CA", msg)
 
-    @patch("urllib.parse.urlsplit")
-    def test_credential_bearing_proxy_rejected(self, mock_urlsplit):
-        mock_urlsplit.return_value = MagicMock(
-            scheme="http",
-            hostname="127.0.0.1",
-            port=8080,
-            username="user",
-            password="secret_password",
-        )
-        ok, msg = check_proxy_tls.check_endpoint_issuer("oauth2.googleapis.com")
-        self.assertFalse(ok)
-        self.assertEqual(msg, "supported proxy configured: False")
-        self.assertNotIn("secret_password", msg)
+    @patch("http.client.HTTPSConnection")
+    def test_credential_bearing_proxy_rejected(self, mock_conn_cls):
+        for userinfo in ("fixture-user", ":fixture-value"):
+            with self.subTest(userinfo=userinfo):
+                proxy_url = f"http://{userinfo}@127.0.0.1:8080"
+                with patch.dict("os.environ", {"HTTPS_PROXY": proxy_url}):
+                    ok, msg = check_proxy_tls.check_endpoint_issuer("oauth2.googleapis.com")
+
+                self.assertFalse(ok)
+                self.assertEqual(msg, "supported proxy configured: False")
+        mock_conn_cls.assert_not_called()
 
     @patch("urllib.parse.urlsplit")
     def test_unsupported_proxy_scheme_rejected(self, mock_urlsplit):

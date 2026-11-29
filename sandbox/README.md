@@ -15,10 +15,9 @@ no extra guest worktrees are required.
 ## Table of Contents
 
 - [Overview & Architecture](#overview--architecture)
-- [Evidence Status: Prototype vs. Source Kits](#evidence-status-prototype-vs-source-kits)
 - [Security Model & Isolation Boundary](#security-model--isolation-boundary)
-- [Host Prerequisites & Keyring Unlock](#host-prerequisites--keyring-unlock)
-- [Pre-Flight: Check Proxy Interception Before Any Login](#pre-flight-check-proxy-interception-before-any-login)
+- [Host Setup](#host-setup)
+- [Preflight for Antigravity OAuth](#preflight-for-antigravity-oauth)
 - [Kit Definitions](#kit-definitions)
 - [Kit Composition & Building](#kit-composition--building)
 - [Task Sandbox Lifecycle Management (`sandbox/task.py`)](#task-sandbox-lifecycle-management-sandboxtaskpy)
@@ -66,26 +65,6 @@ No nested guest worktrees are required. Detailed helper references:
 
 ---
 
-## Evidence Status: Prototype vs. Source Kits
-
-The historical checks below concern the older combined Codex/Antigravity kits.
-The current task workflow uses the neutral Antigravity workload described below.
-
-> [!IMPORTANT]
-> **Prototype Verification vs. Final Source Checks**
->
-> - **Live-Verified Prototype (`/tmp/auth-prototype`):** Tested on host `sbx 0.50.1`
->   in sandbox `codex-agy-v3-auth`. The minimal v3 descriptor composition passed
->   token-endpoint TLS handshakes and achieved sequential `AUTH_OK` inference calls
->   for both clients using sentinel-only credentials without browser logins.
-> - **Historical combined-kit verification (2026-10-31, sbx 0.50.1):** Both persisted kits
->   built successfully. A fresh `dotfiles-agy-dev` sandbox with `--clone` passed
->   proxy TLS checks and sequential Codex / Antigravity `AUTH_OK` calls without
->   browser login. All three credential/config checks passed after inference.
->   The vendor installer and base image float; builds are not bit-for-bit pinned.
-
----
-
 ## Security Model & Isolation Boundary
 
 The Docker Sandbox enforces external isolation while granting agents full
@@ -103,8 +82,7 @@ internal access within the container boundary:
   It does not itself prevent credential helper bindings; credential safety relies
   on proxy sentinels, absence of host credential mounts, and disabled forwarding.
 - **Proxy-Managed Credentials:** The task kit supplies Antigravity sentinel tokens
-  (`agy-oauth-access-proxy-managed`), not host credentials. OpenAI sentinel
-  configuration belongs to the legacy Codex workload only.
+  for both access and refresh. The proxy keeps the OAuth credentials on the host.
 - **Host-Side Proxy Interception:** Outbound calls to OAuth endpoints and model APIs
   are intercepted by the host sbx proxy daemon (`passthrough: false`), which attaches
   host-managed credentials.
@@ -116,35 +94,84 @@ internal access within the container boundary:
 
 ---
 
-## Host Prerequisites & Keyring Unlock
+## Host Setup
 
-Before creating or managing sandboxes, ensure the host environment is ready:
+Use `sbx` v0.54.1 or later. On WSL without a running Secret Service, `sbx`
+automatically falls back to files protected by filesystem permissions under
+`${XDG_CONFIG_HOME:-$HOME/.config}/com.docker.sandboxes`. Keep this directory
+on the host with mode `0700`. Any process that can read those files can
+retrieve the stored credentials. Keep the directory outside the Git checkout
+used as the `--clone` source and outside every directory you share with a
+sandbox. The guest can read the source checkout, including untracked and
+ignored files.
 
-1. **Docker Engine & sbx CLI:** Ensure Docker and `sbx` (`0.50.1` or higher)
-   are installed and running on the host.
-2. **Keyring Unlock Check:** `sbx` accesses OAuth sessions through the host Secret
-   Service / system keyring. Verify that the login keyring is unlocked:
-   ```bash
-   busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets/collection/login org.freedesktop.Secret.Collection Locked
-   ```
-   An output of `b false` indicates the keyring is unlocked (`b true` indicates locked).
-   *(Note: An optional host keyring-unlock helper referencing 1Password is provided by
-   a separate pending branch; ensure the keyring is unlocked before invoking sbx).*
+See [Docker's credential storage documentation](https://docs.docker.com/ai/sandboxes/configuration/credentials/#where-secrets-are-stored)
+and [Docker's clone mode documentation](https://docs.docker.com/ai/sandboxes/security/isolation/#clone-mode).
+
+Sign in to your Docker account as your normal WSL user and verify access to
+the local daemon:
+
+```bash
+sbx login
+sbx ls
+```
+
+### Windows GitHub CLI and Git credentials
+
+The interactive WSL `gh` alias uses the Windows GitHub CLI when `gh.exe`
+is available at the standard installation path. For host Git over HTTPS,
+sign in from Windows and run `gh.exe auth status --hostname github.com` in
+Windows PowerShell. Confirm the active account is marked `(keyring)` for
+Windows Credential Manager before configuring Git. GitHub CLI can fall back to
+a plaintext file if Credential Manager is unavailable. If the active account
+uses a file or an environment variable, correct the credential source first.
+
+In WSL, add these entries to `~/.gitconfig.local`:
+
+```gitconfig
+[credential "https://github.com"]
+    helper =
+    helper = !'/mnt/c/Program Files/GitHub CLI/gh.exe' auth git-credential
+[credential "https://gist.github.com"]
+    helper =
+    helper = !'/mnt/c/Program Files/GitHub CLI/gh.exe' auth git-credential
+```
+
+If Windows Git cannot discover a repository from the WSL checkout, specify
+it explicitly, for example `gh repo view OWNER/REPO`.
+
+See [the GitHub CLI login documentation](https://cli.github.com/manual/gh_auth_login).
 
 ---
 
-## Pre-Flight: Check Proxy Interception Before Any Login
+## Preflight for Antigravity OAuth
+
+### Approve the kit on the host
+
+Before the first detached task launch, run the
+[manual `sbx create` command](kits/antigravity-workload/README.md#manual-creation)
+with this workload and mixin from an interactive terminal on the host. Review
+and approve the Antigravity OAuth binding for the token endpoint and resource
+domains declared by the mixin. `sbx` reuses the saved binding for those domains
+and requests approval again if the kit introduces new domains.
+
+`sbx login` signs in to Docker. The Antigravity OAuth binding records a
+separate approval, and a usable Antigravity session is also required.
+Complete any sign-in prompted by `sbx` in the host browser. If `sbx` reports
+that the credential is unavailable and offers no host sign-in, resolve host
+authentication before launching `agy`.
+
+A detached task can reach `ready` with the credential withheld when approval
+is missing. Check the TLS route and the
+[Antigravity sentinels](#using-the-python-validation-helper) in the guest,
+then verify an authenticated Antigravity request before relying on the task.
+
+See [Docker's first-run approval documentation](https://docs.docker.com/ai/sandboxes/configuration/credentials/#first-run-approval).
 
 > [!CAUTION]
-> **DO NOT INSTRUCT OR PERFORM OAUTH LOGIN UNTIL PROXY INTERCEPTION IS CONFIRMED.**
->
-> Never execute an interactive browser OAuth login or paste API tokens inside
-> the sandbox. If the sbx proxy is not actively intercepting traffic, client
-> authentication requests could route directly to upstream services, bypassing
-> the proxy and leaking actual credentials.
->
-> Verify the HTTPS_PROXY connection for the selected agent service before
-> executing any authentication flow.
+> Keep browser OAuth sign-in on the host. Never run an interactive OAuth
+> login or paste tokens inside the sandbox. Run the TLS preflight before
+> starting `agy` in the guest.
 
 ### Running the Preflight TLS Issuer Check
 
@@ -152,12 +179,12 @@ Inside the sandbox, run the provided executable preflight script before any agen
 execution:
 
 ```bash
-python3 sandbox/kits/check_proxy_tls.py --service antigravity
+python3 sandbox/kits/check_proxy_tls.py
 ```
 
-For the task kit, the script connects to `oauth2.googleapis.com:443` using
-HTTP CONNECT through `HTTPS_PROXY` and Python's standard TLS verification, inspects the certificate issuers, and
-prints only the issuer strings:
+The script uses HTTP CONNECT through `HTTPS_PROXY` and Python's standard TLS
+verification to connect to `oauth2.googleapis.com:443`. It prints the certificate
+issuer and whether the proxy intercepted the connection:
 
 ```text
 oauth2.googleapis.com issuer: commonName=Docker Sandboxes Proxy CA, ...
@@ -169,9 +196,6 @@ proxy_tls_intercepted: True
   honors the proxy, or that every filesystem path is free of secrets.
 - **If un-intercepted or mismatch:** The script prints `proxy_tls_intercepted: False`
   and exits `1`. **STOP IMMEDIATELY.** Do not initiate login or execute agent commands.
-- **OAuth Reuse:** When active OAuth sessions exist on the host, `sbx` prompts to
-  bind the sandbox to those credentials on startup. Reuse existing OAuth sessions
-  whenever available; distinguish initial host login from ordinary sandbox reuse.
 
 ---
 
@@ -184,27 +208,8 @@ The kit sources are located under `sandbox/kits/`:
 Use the [neutral workload](kits/antigravity-workload/README.md) with the
 Antigravity mixin for new tasks. Its base is
 `docker.io/sbx/shell-docker-image:latest`; it provides Python, jq, process tools,
-and the root-owned harness marker without installing Codex or Claude.
+and the root-owned harness marker.
 The mixin supplies `agy` and its proxy configuration.
-
-### Legacy Codex Workload (`sandbox/kits/codex-workload`)
-
-Retained for existing environments; this is not the workload for new task sandboxes.
-- **Descriptor:** `codex-workload.yaml` (schema v3, `kind: workload`)
-- **Dockerfile:** `codex-workload.dockerfile` (based on `docker/sandbox-templates:codex-docker`)
-- **Configuration:** Static sentinel `config.toml` and `auth.json`
-- **Capabilities:**
-  - `com.docker.sandbox/sbx@1`
-  - `com.docker.sandbox/network-policy@1` (`auth.openai.com`, `chatgpt.com`)
-  - `com.docker.sandbox/credential@1` for service `openai` (`passthrough: false`,
-    sentinels `oai-oat01-proxy-managed` / `oai-ort01-proxy-managed`)
-- **Codex Settings:**
-  - `approval_policy = "never"`
-  - `sandbox_mode = "danger-full-access"`
-  - `forced_login_method = "api"`
-  - `model_provider = "sandboxd"`
-  - Model provider `sandboxd` points to `https://chatgpt.com/backend-api/codex` with
-    `experimental_bearer_token = "oai-oat01-proxy-managed"` and `requires_openai_auth = false`.
 
 ### 2. Antigravity Mixin (`sandbox/kits/antigravity-mixin`)
 - **Descriptor:** `antigravity-mixin.yaml` (schema v3, `kind: mixin`)
@@ -240,10 +245,8 @@ Retained for existing environments; this is not the workload for new task sandbo
 
 ## Kit Composition & Building
 
-In `sbx 0.50.1`, image and kit builds occur automatically as part of `sbx create`
-(there is no standalone `sbx kit build` subcommand). When `--kit` and the workload path
-are passed to `sbx create`, the host daemon builds and composes the workload and mixin
-layers automatically.
+When you pass a workload path and a mixin via `--kit` to `sbx create`, the
+host daemon builds and composes the workload and mixin layers automatically.
 
 ---
 
@@ -385,27 +388,26 @@ the clone as cwd, and only when the destination files do not already exist:
 
 ```sh
 repo=$(pwd -P)
-mkdir -p "$HOME/.codex" "$HOME/.gemini" "$HOME/.agents/skills"
-ln -s "$repo/bin/dotfiles/.codex/AGENTS.md" "$HOME/.codex/AGENTS.md"
-ln -s "$repo/bin/dotfiles/.codex/AGENTS.md" "$HOME/.gemini/AGENTS.md"
+mkdir -p "$HOME/.gemini" "$HOME/.agents/skills"
+ln -s "$repo/bin/dotfiles/.gemini/AGENTS.md" "$HOME/.gemini/AGENTS.md"
 ln -s "$repo/bin/dotfiles/.gemini/GEMINI.md" "$HOME/.gemini/GEMINI.md"
 ln -s "$repo/bin/dotfiles/.agents/skills/delegate" "$HOME/.agents/skills/delegate"
 ```
 
-Preserve the kit's Codex proxy configuration and Antigravity OAuth/settings files.
+Preserve the mixin's Antigravity OAuth token and settings files.
 Install project verification dependencies as needed under the external network policy;
 these kits do not install every package from the host dotfiles installer.
 
 ## Sentinel Verification (Secret-Free)
 
-Inside the sandbox container, verify that credentials and configurations contain
-only proxy sentinels without printing secret values to the terminal or logs.
+Inside the sandbox, check that Antigravity uses the access and refresh sentinels
+without printing token values.
 
 ### Using the Python Validation Helper
 
-The validation script `sandbox/kits/validate_credentials.py` checks `auth.json`,
-`config.toml`, and `antigravity-oauth-token`. It requires Python >= 3.11, fails
-closed on missing files or sentinel mismatches, and outputs strictly boolean flags:
+Run the validator against `~/.gemini/antigravity-cli/antigravity-oauth-token`.
+It prints boolean status flags and exits with status `1` if the file is missing,
+malformed, or differs from the expected sentinel values.
 
 ```bash
 python3 sandbox/kits/validate_credentials.py
@@ -413,8 +415,6 @@ python3 sandbox/kits/validate_credentials.py
 
 Expected output:
 ```text
-codex_auth_sentinel: True
-codex_config_ok: True
 antigravity_token_sentinel: True
 all_sentinels_valid: True
 ```
@@ -423,61 +423,76 @@ all_sentinels_valid: True
 > Never inspect credential files with `cat`, `head`, `echo`, or substring searches.
 > Use `validate_credentials.py` to confirm sentinels safely.
 
-### GitHub Proxy Sentinel Verification
+### Optional GitHub Proxy Checks
 
-Verify that GitHub credentials inside the sandbox match only the documented proxy sentinel without printing token strings to logs or the terminal.
+Docker supports scoped GitHub secrets for local Sandboxes. This kit composition
+declares the Antigravity credential, and GitHub proxy authentication with this
+composition remains unverified. For tasks that need it, verify the actual
+Sandbox before relying on GitHub access. The host's Windows CLI uses its own
+credentials.
 
-#### Host-Managed Dynamic GitHub Secret
+#### Sandbox-Scoped GitHub Secret
 
-Register the GitHub secret on the host for the named task sandbox.
+On the host, register a short-lived, fine-grained token by entering it at the
+prompt:
 
 ```bash
-sbx secret set github --sandbox my-task-sandbox \
-  --command '"/mnt/c/Users/<username>/AppData/Local/Microsoft/WinGet/Links/op.exe" read "op://<vault>/<item>/<field>" --no-newline' \
-  --refresh 55m
+sbx secret set github --sandbox my-task-sandbox
 ```
 
-Replace the sandbox name and the 1Password placeholders. For a Windows
-1Password CLI used from WSL, use the quoted absolute path to `op.exe`.
-For a native Linux installation, use the absolute path to `op`. Keep the
-executable, its dependencies and configuration, and the host temporary
-directory outside writable guest mounts.
-See [Docker's dynamic secret documentation](https://docs.docker.com/ai/sandboxes/configuration/credentials/#use-a-dynamic-secret-source).
+Limit the token to the repositories and permissions the task needs. Grant
+write permissions only for operations the operator explicitly approves.
+Revoke the token when the task no longer needs access.
 
-The host resolves the command and caches the credential for 55 minutes
-with this setting. The host 1Password CLI needs an authenticated session
-and may request desktop approval during resolution or refresh.
-
-The proxy attaches the host-managed PAT to GitHub API requests. Scope the
-PAT to the required repositories and permissions. Use the sandbox's
-public sentinel for `gh` so the PAT stays on the host.
+See [Docker's GitHub CLI authentication documentation](https://docs.docker.com/ai/sandboxes/workflows/authentication/#github-cli)
+and [GitHub's personal access token guidance](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens).
 
 #### Secret-Free Sentinel Check
 
-Run an exact literal comparison that prints booleans only:
+Inside the sandbox, check the `GH_TOKEN` value and the token selected by the
+GitHub CLI for `github.com`. This prints one boolean and exits with status `1`
+if either value is missing or differs from the sentinel.
 
 ```bash
-# Check GH_TOKEN environment variable in the current session
-python3 -c 'import os; print("gh_token_sentinel_valid:", os.environ.get("GH_TOKEN") == "gho_sbxproxymanaged000000000000000000000")'
+python3 - <<'PY'
+import os
+import subprocess
 
-# Check gh CLI active token output
-python3 -c 'import subprocess; tok = subprocess.check_output(["gh", "auth", "token"], text=True).strip(); print("gh_auth_token_sentinel_valid:", tok == "gho_sbxproxymanaged000000000000000000000")'
+sentinel = "gho_sbxproxymanaged000000000000000000000"
+matches = os.environ.get("GH_TOKEN") == sentinel
+if matches:
+    try:
+        result = subprocess.run(
+            ["gh", "auth", "token", "--hostname", "github.com"],
+            capture_output=True, check=False,
+        )
+        matches = (
+            result.returncode == 0 and result.stdout.strip() == sentinel.encode("ascii")
+        )
+    except OSError:
+        matches = False
+print(f"github_proxy_sentinel_present: {matches}")
+raise SystemExit(0 if matches else 1)
+PY
 ```
 
-Both checks output strictly boolean status (`True` when proxy authentication is active).
+`True` confirms the local placeholders. Continue with the API check to verify
+that GitHub accepts authenticated requests through the proxy.
 
 #### Read-Only GitHub API Verification
 
-Test read-only API access through the proxy:
+After the sentinel check passes, check the authenticated account:
 
 ```bash
-gh api user
-gh api repos/<owner>/<repo>
+gh api --hostname github.com user --jq .login
 ```
 
-> [!NOTE]
-> **Live Verification is Designer-Owned:**
-> Live credential verification—including registering the host command secret, executing live GitHub API calls, and verifying that the public sentinel returns HTTP 401 when sent directly to GitHub without the proxy—is owned and performed by the designer. Implementer verification is restricted to mocked unit tests and static syntax/diff checks.
+Verify the returned login is the account associated with the scoped token.
+For a task that needs access to a private repository, also check access to
+that repository. A public repository response can succeed anonymously.
+
+The designer performs live verification. Implementers use mocked tests and
+static checks.
 
 ---
 

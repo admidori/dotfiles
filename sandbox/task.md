@@ -16,6 +16,9 @@ State is stored in caller-provided JSON task records outside the repository.
 
 Provisions a task Sandbox using native `sbx create --clone --skills off` and
 initializes the implementation branch at the exact resolved base commit.
+If the Antigravity binding is missing or the kit requests new OAuth domains,
+complete [host approval](README.md#approve-the-kit-on-the-host) before running
+this command.
 
 ```bash
 python3 sandbox/task.py create \

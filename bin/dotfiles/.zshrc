@@ -120,6 +120,11 @@ path=(
 	$path
 )
 
+# WSL: use the Windows GitHub CLI and its credential store.
+if [[ -x '/mnt/c/Program Files/GitHub CLI/gh.exe' ]]; then
+	alias gh='"/mnt/c/Program Files/GitHub CLI/gh.exe"'
+fi
+
 # WSL: expose Windows binaries (explorer.exe, cmd.exe, clip.exe, ...) and use
 # Windows OpenSSH so ssh reaches keys held by the Windows ssh-agent. Added
 # explicitly because a tmux server started outside the WSL login environment
@@ -177,17 +182,6 @@ if [ -d /mnt/c/Windows/System32/OpenSSH ]; then
 	unfunction _init_wsl_windows_apps
 
 	[[ -n "$_op_exe" && -x "$_op_exe" ]] && alias op='"$_op_exe"'
-
-	# Resolve the unlock password only when explicitly requested, never at shell startup.
-	keyring-unlock() {
-		if [ -z "$_op_exe" ] || [ ! -x "$_op_exe" ]; then
-			printf 'keyring-unlock: op.exe not found: %s\n' "${_op_exe:-not configured}" >&2
-			return 1
-		fi
-		/usr/bin/python3 -I "$HOME/.keyring/unlock.py" \
-			--op "$_op_exe" \
-			--reference 'op://Credentials/WSL Keyring/password' "$@"
-	}
 
 	# exp [path...]: open each path (default .) in Windows Explorer.
 	# explorer.exe needs a Windows path for anything but ".", hence wslpath;
