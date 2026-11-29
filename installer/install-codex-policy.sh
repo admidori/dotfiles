@@ -51,8 +51,11 @@ fi
 if [[ ! -d $policy_dir ]]; then
   "${privileged[@]}" mkdir -m 0755 -- "$policy_dir"
 fi
-read -r directory_owner directory_mode < <(stat -c '%u %a' -- "$policy_dir")
-if [[ $directory_owner != "$owner" ]] || (( 8#$directory_mode & 022 )); then
+directory_metadata="$(stat -c '%u:%a' -- "$policy_dir")"
+directory_owner="${directory_metadata%:*}"
+directory_mode="${directory_metadata#*:}"
+# The last two octal digits must omit group and other write permission.
+if [[ $directory_owner != "$owner" || $directory_mode == *[2367]? || $directory_mode == *[2367] ]]; then
   echo "ERROR: unsafe owner or write permissions on $policy_dir" >&2
   exit 1
 fi
