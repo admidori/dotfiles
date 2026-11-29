@@ -120,6 +120,11 @@ path=(
 	$path
 )
 
+# WSL: use the Windows GitHub CLI and its credential store.
+if [[ -x '/mnt/c/Program Files/GitHub CLI/gh.exe' ]]; then
+	alias gh='"/mnt/c/Program Files/GitHub CLI/gh.exe"'
+fi
+
 # WSL: expose Windows binaries (explorer.exe, cmd.exe, clip.exe, ...) and use
 # Windows OpenSSH so ssh reaches keys held by the Windows ssh-agent. Added
 # explicitly because a tmux server started outside the WSL login environment
@@ -136,8 +141,6 @@ if [ -d /mnt/c/Windows/System32/OpenSSH ]; then
 	)
 	alias ssh='ssh.exe'
 	alias ssh-add='ssh-add.exe'
-	[[ -x '/mnt/c/Program Files/GitHub CLI/gh.exe' ]] &&
-		alias gh='"/mnt/c/Program Files/GitHub CLI/gh.exe"'
 
 	# Resolve Windows application paths dynamically from the host environment.
 	_init_wsl_windows_apps() {
