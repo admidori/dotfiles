@@ -24,18 +24,15 @@ def validate_antigravity_token(token_path: Path) -> bool:
         if data.get("auth_method") != "consumer":
             return False
 
-        token = data.get("token", {})
+        token = data.get("token")
         if not isinstance(token, dict):
             return False
 
-        if token.get("access_token") != AGY_ACCESS_SENTINEL:
-            return False
-        if token.get("refresh_token") != AGY_REFRESH_SENTINEL:
-            return False
-        if token.get("token_type") != "Bearer":
-            return False
-
-        return True
+        return (
+            token.get("access_token") == AGY_ACCESS_SENTINEL
+            and token.get("refresh_token") == AGY_REFRESH_SENTINEL
+            and token.get("token_type") == "Bearer"
+        )
     except (OSError, ValueError, RecursionError):
         return False
 
