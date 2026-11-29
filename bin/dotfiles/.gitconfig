@@ -18,9 +18,19 @@
 	defaultBranch = main
 [credential "https://github.com"]
 	helper = 
+	helper = "!f() { \
+		gh_windows='/mnt/c/Program Files/GitHub CLI/gh.exe'; \
+		[ \"$1\" = get ] && [ -x \"$gh_windows\" ] || return 0; \
+		exec \"$gh_windows\" auth git-credential get; \
+	}; f"
 	helper = !/usr/bin/gh auth git-credential
 [credential "https://gist.github.com"]
 	helper = 
+	helper = "!f() { \
+		gh_windows='/mnt/c/Program Files/GitHub CLI/gh.exe'; \
+		[ \"$1\" = get ] && [ -x \"$gh_windows\" ] || return 0; \
+		exec \"$gh_windows\" auth git-credential get; \
+	}; f"
 	helper = !/usr/bin/gh auth git-credential
 
 [include]
