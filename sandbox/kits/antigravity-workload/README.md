@@ -22,6 +22,10 @@ Neutral Docker Sandbox workload for Antigravity (`agy`) execution based on `dock
 
 ### Creating a Sandbox
 
+For the first launch or when the kit requests new OAuth domains, follow the
+[host approval steps](../../README.md#approve-the-kit-on-the-host) before
+creating a detached task.
+
 For task-scoped sandboxes, `sandbox/task.py create` automates provisioning, clone seeding, base commit resolution, branch initialization, and lifecycle tracking (see [`sandbox/task.md`](../../task.md)):
 
 ```bash
@@ -36,7 +40,11 @@ python3 sandbox/task.py create \
   --mixin ./sandbox/kits/antigravity-mixin
 ```
 
-Alternatively, create a standalone sandbox manually using native `sbx`:
+#### Manual creation
+
+Run the native `sbx` command in an interactive host terminal from the root of
+the dotfiles checkout. Use an unused sandbox name and a normal Git checkout
+with a `.git` directory as the workspace.
 
 ```bash
 sbx create --name dotfiles-agy --cpus 2 --memory 4g --skills off --clone \
@@ -45,8 +53,13 @@ sbx create --name dotfiles-agy --cpus 2 --memory 4g --skills off --clone \
 
 ### Preflight TLS Check
 
-Inside the sandbox, verify proxy TLS interception for Antigravity without contacting OpenAI:
+After manual creation, start the sandbox without opening an agent session.
+Run both checks in its private clone before starting Antigravity.
 
 ```bash
-python3 sandbox/kits/check_proxy_tls.py --service antigravity
+sbx run -d --name dotfiles-agy &&
+  sbx exec dotfiles-agy python3 sandbox/kits/check_proxy_tls.py &&
+  sbx exec dotfiles-agy python3 sandbox/kits/validate_credentials.py
 ```
+
+Continue only if both checks pass.
