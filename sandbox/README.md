@@ -118,11 +118,16 @@ internal access within the container boundary:
 
 ## Host Setup
 
-Use `sbx` v0.53.0 or later and verify that the host can run local Docker
+Use `sbx` v0.54.1 or later and verify that the host can run local Docker
 Sandboxes. On WSL without a Secret Service, `sbx` stores credentials in
 encrypted files under `${XDG_CONFIG_HOME:-$HOME/.config}/com.docker.sandboxes`.
-The directory's permissions protect the credentials, so keep it on the host
-and outside the sandbox workspace.
+Keep this directory on the host with mode `0700`. Processes with your WSL
+user's file access can retrieve the stored credentials. Keep the directory
+outside the Git checkout used as the `--clone` source and outside every
+directory you share with a sandbox. The guest can read the source checkout,
+including untracked and ignored files.
+
+See [Docker's clone mode documentation](https://docs.docker.com/ai/sandboxes/security/isolation/#clone-mode).
 
 Sign in as your normal WSL user, then verify access to the local daemon:
 
@@ -242,10 +247,8 @@ Retained for existing environments; this is not the workload for new task sandbo
 
 ## Kit Composition & Building
 
-In `sbx 0.50.1`, image and kit builds occur automatically as part of `sbx create`
-(there is no standalone `sbx kit build` subcommand). When `--kit` and the workload path
-are passed to `sbx create`, the host daemon builds and composes the workload and mixin
-layers automatically.
+When you pass a workload path and a mixin via `--kit` to `sbx create`, the
+host daemon builds and composes the workload and mixin layers automatically.
 
 ---
 
@@ -429,6 +432,10 @@ all_sentinels_valid: True
 
 Verify that GitHub credentials inside the sandbox match only the documented proxy sentinel without printing token strings to logs or the terminal.
 
+For host Git over HTTPS on WSL, the dotfiles look for the Windows GitHub CLI
+at `/mnt/c/Program Files/GitHub CLI/gh.exe` before trying the Linux CLI.
+Sign in with the Windows CLI to use its credential store for GitHub and Gist.
+
 #### Sandbox-Scoped GitHub Secret
 
 If a task needs GitHub access, run this on the host and enter a personal access
@@ -438,8 +445,13 @@ token at the prompt:
 sbx secret set github --sandbox my-task-sandbox
 ```
 
-Scope the token to the required repositories and permissions. The host proxy
-adds it to GitHub API requests using the sandbox's public `gh` sentinel.
+Use a short-lived, fine-grained token limited to the repositories the task
+needs. Grant read-only permissions for read-only tasks. Grant write permissions
+only for operations explicitly approved by the operator. The host proxy uses
+the sandbox's public `gh` sentinel to authenticate requests with the token's
+permissions. Revoke the token when the task no longer needs access.
+
+See [GitHub's personal access token guidance](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens).
 
 #### Secret-Free Sentinel Check
 
