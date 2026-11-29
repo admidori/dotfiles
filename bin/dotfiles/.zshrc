@@ -178,17 +178,6 @@ if [ -d /mnt/c/Windows/System32/OpenSSH ]; then
 
 	[[ -n "$_op_exe" && -x "$_op_exe" ]] && alias op='"$_op_exe"'
 
-	# Resolve the unlock password only when explicitly requested, never at shell startup.
-	keyring-unlock() {
-		if [ -z "$_op_exe" ] || [ ! -x "$_op_exe" ]; then
-			printf 'keyring-unlock: op.exe not found: %s\n' "${_op_exe:-not configured}" >&2
-			return 1
-		fi
-		/usr/bin/python3 -I "$HOME/.keyring/unlock.py" \
-			--op "$_op_exe" \
-			--reference 'op://Credentials/WSL Keyring/password' "$@"
-	}
-
 	# exp [path...]: open each path (default .) in Windows Explorer.
 	# explorer.exe needs a Windows path for anything but ".", hence wslpath;
 	# it also exits 1 even on success, so the status is not propagated.

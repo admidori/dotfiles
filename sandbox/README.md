@@ -17,7 +17,7 @@ no extra guest worktrees are required.
 - [Overview & Architecture](#overview--architecture)
 - [Evidence Status: Prototype vs. Source Kits](#evidence-status-prototype-vs-source-kits)
 - [Security Model & Isolation Boundary](#security-model--isolation-boundary)
-- [Host Prerequisites & Keyring Unlock](#host-prerequisites--keyring-unlock)
+- [Host Setup](#host-setup)
 - [Pre-Flight: Check Proxy Interception Before Any Login](#pre-flight-check-proxy-interception-before-any-login)
 - [Kit Definitions](#kit-definitions)
 - [Kit Composition & Building](#kit-composition--building)
@@ -116,20 +116,22 @@ internal access within the container boundary:
 
 ---
 
-## Host Prerequisites & Keyring Unlock
+## Host Setup
 
-Before creating or managing sandboxes, ensure the host environment is ready:
+Use `sbx` v0.53.0 or later and verify that the host can run local Docker
+Sandboxes. On WSL without a Secret Service, `sbx` stores credentials in
+encrypted files under `${XDG_CONFIG_HOME:-$HOME/.config}/com.docker.sandboxes`.
+The directory's permissions protect the credentials, so keep it on the host
+and outside the sandbox workspace.
 
-1. **Docker Engine & sbx CLI:** Ensure Docker and `sbx` (`0.50.1` or higher)
-   are installed and running on the host.
-2. **Keyring Unlock Check:** `sbx` accesses OAuth sessions through the host Secret
-   Service / system keyring. Verify that the login keyring is unlocked:
-   ```bash
-   busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets/collection/login org.freedesktop.Secret.Collection Locked
-   ```
-   An output of `b false` indicates the keyring is unlocked (`b true` indicates locked).
-   *(Note: An optional host keyring-unlock helper referencing 1Password is provided by
-   a separate pending branch; ensure the keyring is unlocked before invoking sbx).*
+Sign in as your normal WSL user, then verify access to the local daemon:
+
+```bash
+sbx login
+sbx ls
+```
+
+See [Docker's credential storage documentation](https://docs.docker.com/ai/sandboxes/configuration/credentials/#where-secrets-are-stored).
 
 ---
 
@@ -427,30 +429,17 @@ all_sentinels_valid: True
 
 Verify that GitHub credentials inside the sandbox match only the documented proxy sentinel without printing token strings to logs or the terminal.
 
-#### Host-Managed Dynamic GitHub Secret
+#### Sandbox-Scoped GitHub Secret
 
-Register the GitHub secret on the host for the named task sandbox.
+If a task needs GitHub access, run this on the host and enter a personal access
+token at the prompt:
 
 ```bash
-sbx secret set github --sandbox my-task-sandbox \
-  --command '"/mnt/c/Users/<username>/AppData/Local/Microsoft/WinGet/Links/op.exe" read "op://<vault>/<item>/<field>" --no-newline' \
-  --refresh 55m
+sbx secret set github --sandbox my-task-sandbox
 ```
 
-Replace the sandbox name and the 1Password placeholders. For a Windows
-1Password CLI used from WSL, use the quoted absolute path to `op.exe`.
-For a native Linux installation, use the absolute path to `op`. Keep the
-executable, its dependencies and configuration, and the host temporary
-directory outside writable guest mounts.
-See [Docker's dynamic secret documentation](https://docs.docker.com/ai/sandboxes/configuration/credentials/#use-a-dynamic-secret-source).
-
-The host resolves the command and caches the credential for 55 minutes
-with this setting. The host 1Password CLI needs an authenticated session
-and may request desktop approval during resolution or refresh.
-
-The proxy attaches the host-managed PAT to GitHub API requests. Scope the
-PAT to the required repositories and permissions. Use the sandbox's
-public sentinel for `gh` so the PAT stays on the host.
+Scope the token to the required repositories and permissions. The host proxy
+adds it to GitHub API requests using the sandbox's public `gh` sentinel.
 
 #### Secret-Free Sentinel Check
 
@@ -477,7 +466,7 @@ gh api repos/<owner>/<repo>
 
 > [!NOTE]
 > **Live Verification is Designer-Owned:**
-> Live credential verification—including registering the host command secret, executing live GitHub API calls, and verifying that the public sentinel returns HTTP 401 when sent directly to GitHub without the proxy—is owned and performed by the designer. Implementer verification is restricted to mocked unit tests and static syntax/diff checks.
+> Live credential verification—including registering a sandbox-scoped secret, executing live GitHub API calls, and verifying that the public sentinel returns HTTP 401 when sent directly to GitHub without the proxy—is owned and performed by the designer. Implementer verification is restricted to mocked unit tests and static syntax/diff checks.
 
 ---
 
