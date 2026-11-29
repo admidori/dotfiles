@@ -432,9 +432,21 @@ all_sentinels_valid: True
 
 Verify that GitHub credentials inside the sandbox match only the documented proxy sentinel without printing token strings to logs or the terminal.
 
-For host Git over HTTPS on WSL, the dotfiles look for the Windows GitHub CLI
-at `/mnt/c/Program Files/GitHub CLI/gh.exe` before trying the Linux CLI.
-Sign in with the Windows CLI to use its credential store for GitHub and Gist.
+On WSL, the interactive `gh` alias runs the Windows GitHub CLI from its
+standard installation path. For host Git over HTTPS, sign in with the
+Windows CLI and add these entries to `~/.gitconfig.local`:
+
+```gitconfig
+[credential "https://github.com"]
+    helper =
+    helper = !'/mnt/c/Program Files/GitHub CLI/gh.exe' auth git-credential
+[credential "https://gist.github.com"]
+    helper =
+    helper = !'/mnt/c/Program Files/GitHub CLI/gh.exe' auth git-credential
+```
+
+If Windows Git cannot discover a repository from the WSL checkout, specify
+the repository explicitly, for example `gh repo view OWNER/REPO`.
 
 #### Sandbox-Scoped GitHub Secret
 

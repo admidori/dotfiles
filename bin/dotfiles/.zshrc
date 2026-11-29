@@ -136,6 +136,8 @@ if [ -d /mnt/c/Windows/System32/OpenSSH ]; then
 	)
 	alias ssh='ssh.exe'
 	alias ssh-add='ssh-add.exe'
+	[[ -x '/mnt/c/Program Files/GitHub CLI/gh.exe' ]] &&
+		alias gh='"/mnt/c/Program Files/GitHub CLI/gh.exe"'
 
 	# Resolve Windows application paths dynamically from the host environment.
 	_init_wsl_windows_apps() {
