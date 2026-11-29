@@ -45,8 +45,8 @@ sbx create --name dotfiles-agy --cpus 2 --memory 4g --skills off --clone \
 
 ### Preflight TLS Check
 
-Inside the sandbox, verify proxy TLS interception for Antigravity without contacting OpenAI:
+Inside the sandbox, verify proxy TLS interception for Antigravity:
 
 ```bash
-python3 sandbox/kits/check_proxy_tls.py --service antigravity
+python3 sandbox/kits/check_proxy_tls.py
 ```

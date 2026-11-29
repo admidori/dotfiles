@@ -15,10 +15,9 @@ no extra guest worktrees are required.
 ## Table of Contents
 
 - [Overview & Architecture](#overview--architecture)
-- [Evidence Status: Prototype vs. Source Kits](#evidence-status-prototype-vs-source-kits)
 - [Security Model & Isolation Boundary](#security-model--isolation-boundary)
 - [Host Setup](#host-setup)
-- [Pre-Flight: Check Proxy Interception Before Any Login](#pre-flight-check-proxy-interception-before-any-login)
+- [Preflight for Antigravity OAuth](#preflight-for-antigravity-oauth)
 - [Kit Definitions](#kit-definitions)
 - [Kit Composition & Building](#kit-composition--building)
 - [Task Sandbox Lifecycle Management (`sandbox/task.py`)](#task-sandbox-lifecycle-management-sandboxtaskpy)
@@ -66,26 +65,6 @@ No nested guest worktrees are required. Detailed helper references:
 
 ---
 
-## Evidence Status: Prototype vs. Source Kits
-
-The historical checks below concern the older combined Codex/Antigravity kits.
-The current task workflow uses the neutral Antigravity workload described below.
-
-> [!IMPORTANT]
-> **Prototype Verification vs. Final Source Checks**
->
-> - **Live-Verified Prototype (`/tmp/auth-prototype`):** Tested on host `sbx 0.50.1`
->   in sandbox `codex-agy-v3-auth`. The minimal v3 descriptor composition passed
->   token-endpoint TLS handshakes and achieved sequential `AUTH_OK` inference calls
->   for both clients using sentinel-only credentials without browser logins.
-> - **Historical combined-kit verification (2026-10-31, sbx 0.50.1):** Both persisted kits
->   built successfully. A fresh `dotfiles-agy-dev` sandbox with `--clone` passed
->   proxy TLS checks and sequential Codex / Antigravity `AUTH_OK` calls without
->   browser login. All three credential/config checks passed after inference.
->   The vendor installer and base image float; builds are not bit-for-bit pinned.
-
----
-
 ## Security Model & Isolation Boundary
 
 The Docker Sandbox enforces external isolation while granting agents full
@@ -103,8 +82,7 @@ internal access within the container boundary:
   It does not itself prevent credential helper bindings; credential safety relies
   on proxy sentinels, absence of host credential mounts, and disabled forwarding.
 - **Proxy-Managed Credentials:** The task kit supplies Antigravity sentinel tokens
-  (`agy-oauth-access-proxy-managed`), not host credentials. OpenAI sentinel
-  configuration belongs to the legacy Codex workload only.
+  for both access and refresh. The proxy keeps the OAuth credentials on the host.
 - **Host-Side Proxy Interception:** Outbound calls to OAuth endpoints and model APIs
   are intercepted by the host sbx proxy daemon (`passthrough: false`), which attaches
   host-managed credentials.
@@ -140,7 +118,7 @@ See [Docker's credential storage documentation](https://docs.docker.com/ai/sandb
 
 ---
 
-## Pre-Flight: Check Proxy Interception Before Any Login
+## Preflight for Antigravity OAuth
 
 > [!CAUTION]
 > **DO NOT INSTRUCT OR PERFORM OAUTH LOGIN UNTIL PROXY INTERCEPTION IS CONFIRMED.**
@@ -150,8 +128,7 @@ See [Docker's credential storage documentation](https://docs.docker.com/ai/sandb
 > authentication requests could route directly to upstream services, bypassing
 > the proxy and leaking actual credentials.
 >
-> Verify the HTTPS_PROXY connection for the selected agent service before
-> executing any authentication flow.
+> Verify the `HTTPS_PROXY` connection for Antigravity before OAuth login.
 
 ### Running the Preflight TLS Issuer Check
 
@@ -159,12 +136,12 @@ Inside the sandbox, run the provided executable preflight script before any agen
 execution:
 
 ```bash
-python3 sandbox/kits/check_proxy_tls.py --service antigravity
+python3 sandbox/kits/check_proxy_tls.py
 ```
 
-For the task kit, the script connects to `oauth2.googleapis.com:443` using
-HTTP CONNECT through `HTTPS_PROXY` and Python's standard TLS verification, inspects the certificate issuers, and
-prints only the issuer strings:
+The script uses HTTP CONNECT through `HTTPS_PROXY` and Python's standard TLS
+verification to connect to `oauth2.googleapis.com:443`. It prints the certificate
+issuer and whether the proxy intercepted the connection:
 
 ```text
 oauth2.googleapis.com issuer: commonName=Docker Sandboxes Proxy CA, ...
@@ -191,27 +168,8 @@ The kit sources are located under `sandbox/kits/`:
 Use the [neutral workload](kits/antigravity-workload/README.md) with the
 Antigravity mixin for new tasks. Its base is
 `docker.io/sbx/shell-docker-image:latest`; it provides Python, jq, process tools,
-and the root-owned harness marker without installing Codex or Claude.
+and the root-owned harness marker.
 The mixin supplies `agy` and its proxy configuration.
-
-### Legacy Codex Workload (`sandbox/kits/codex-workload`)
-
-Retained for existing environments; this is not the workload for new task sandboxes.
-- **Descriptor:** `codex-workload.yaml` (schema v3, `kind: workload`)
-- **Dockerfile:** `codex-workload.dockerfile` (based on `docker/sandbox-templates:codex-docker`)
-- **Configuration:** Static sentinel `config.toml` and `auth.json`
-- **Capabilities:**
-  - `com.docker.sandbox/sbx@1`
-  - `com.docker.sandbox/network-policy@1` (`auth.openai.com`, `chatgpt.com`)
-  - `com.docker.sandbox/credential@1` for service `openai` (`passthrough: false`,
-    sentinels `oai-oat01-proxy-managed` / `oai-ort01-proxy-managed`)
-- **Codex Settings:**
-  - `approval_policy = "never"`
-  - `sandbox_mode = "danger-full-access"`
-  - `forced_login_method = "api"`
-  - `model_provider = "sandboxd"`
-  - Model provider `sandboxd` points to `https://chatgpt.com/backend-api/codex` with
-    `experimental_bearer_token = "oai-oat01-proxy-managed"` and `requires_openai_auth = false`.
 
 ### 2. Antigravity Mixin (`sandbox/kits/antigravity-mixin`)
 - **Descriptor:** `antigravity-mixin.yaml` (schema v3, `kind: mixin`)
@@ -390,27 +348,26 @@ the clone as cwd, and only when the destination files do not already exist:
 
 ```sh
 repo=$(pwd -P)
-mkdir -p "$HOME/.codex" "$HOME/.gemini" "$HOME/.agents/skills"
-ln -s "$repo/bin/dotfiles/.codex/AGENTS.md" "$HOME/.codex/AGENTS.md"
-ln -s "$repo/bin/dotfiles/.codex/AGENTS.md" "$HOME/.gemini/AGENTS.md"
+mkdir -p "$HOME/.gemini" "$HOME/.agents/skills"
+ln -s "$repo/bin/dotfiles/.gemini/AGENTS.md" "$HOME/.gemini/AGENTS.md"
 ln -s "$repo/bin/dotfiles/.gemini/GEMINI.md" "$HOME/.gemini/GEMINI.md"
 ln -s "$repo/bin/dotfiles/.agents/skills/delegate" "$HOME/.agents/skills/delegate"
 ```
 
-Preserve the kit's Codex proxy configuration and Antigravity OAuth/settings files.
+Preserve the mixin's Antigravity OAuth token and settings files.
 Install project verification dependencies as needed under the external network policy;
 these kits do not install every package from the host dotfiles installer.
 
 ## Sentinel Verification (Secret-Free)
 
-Inside the sandbox container, verify that credentials and configurations contain
-only proxy sentinels without printing secret values to the terminal or logs.
+Inside the sandbox, check that Antigravity uses the access and refresh sentinels
+without printing token values.
 
 ### Using the Python Validation Helper
 
-The validation script `sandbox/kits/validate_credentials.py` checks `auth.json`,
-`config.toml`, and `antigravity-oauth-token`. It requires Python >= 3.11, fails
-closed on missing files or sentinel mismatches, and outputs strictly boolean flags:
+Run the validator against `~/.gemini/antigravity-cli/antigravity-oauth-token`.
+It prints boolean status flags and exits with status `1` if the file is missing,
+malformed, or differs from the expected sentinel values.
 
 ```bash
 python3 sandbox/kits/validate_credentials.py
@@ -418,8 +375,6 @@ python3 sandbox/kits/validate_credentials.py
 
 Expected output:
 ```text
-codex_auth_sentinel: True
-codex_config_ok: True
 antigravity_token_sentinel: True
 all_sentinels_valid: True
 ```

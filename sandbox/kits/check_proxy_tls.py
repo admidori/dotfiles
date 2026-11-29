@@ -1,16 +1,9 @@
 #!/usr/bin/env python3
-"""Preflight TLS proxy interception check.
+"""Check Docker Sandbox proxy TLS interception for Antigravity OAuth.
 
-Connects to the OAuth endpoints (auth.openai.com and/or oauth2.googleapis.com)
-through HTTPS_PROXY using standard HTTP CONNECT and ssl to verify that outbound connections are actively
-intercepted by the Docker Sandbox proxy CA (Docker Sandboxes Proxy CA).
-
-Supports explicit service selection via --service ('openai', 'antigravity', or 'both', default 'both').
-Selecting 'antigravity' tests only Google OAuth endpoints and never contacts OpenAI.
-Exits 0 if selected endpoints are intercepted by Docker Sandboxes Proxy CA; exits 1 otherwise.
-
-Outputs strictly certificate issuer information and boolean interception status.
-Never reads or accesses secrets, tokens, or credentials.
+Use HTTP CONNECT through HTTPS_PROXY and verify the certificate for
+oauth2.googleapis.com. Print the issuer and interception status, then exit
+with 0 on a match or 1 on failure.
 """
 
 import argparse
@@ -20,15 +13,7 @@ import ssl
 import sys
 import urllib.parse
 
-OPENAI_ENDPOINT = ("auth.openai.com", 443)
 ANTIGRAVITY_ENDPOINT = ("oauth2.googleapis.com", 443)
-
-SERVICES = {
-    "openai": [OPENAI_ENDPOINT],
-    "antigravity": [ANTIGRAVITY_ENDPOINT],
-    "both": [OPENAI_ENDPOINT, ANTIGRAVITY_ENDPOINT],
-}
-
 EXPECTED_PROXY_CA_CN = "Docker Sandboxes Proxy CA"
 
 
@@ -54,34 +39,18 @@ def check_endpoint_issuer(host: str, port: int = 443, timeout: float = 5.0) -> t
         return False, f"connection failed ({exc.__class__.__name__})"
 
 
-def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Preflight TLS proxy interception check."
-    )
-    parser.add_argument(
-        "--service",
-        choices=["openai", "antigravity", "both"],
-        default="both",
-        help="Service to check: 'openai', 'antigravity', or 'both' (default: 'both')",
-    )
-    return parser.parse_args(argv)
-
-
 def main(argv: list[str] | None = None) -> int:
-    args = parse_args(argv)
-    endpoints = SERVICES[args.service]
+    parser = argparse.ArgumentParser(
+        description="Check proxy TLS interception for Antigravity OAuth."
+    )
+    parser.parse_args(argv)
 
-    all_intercepted = True
+    host, port = ANTIGRAVITY_ENDPOINT
+    intercepted, issuer = check_endpoint_issuer(host, port)
+    print(f"{host} issuer: {issuer}")
+    print(f"proxy_tls_intercepted: {intercepted}")
 
-    for host, port in endpoints:
-        is_intercepted, issuer_str = check_endpoint_issuer(host, port)
-        print(f"{host} issuer: {issuer_str}")
-        if not is_intercepted:
-            all_intercepted = False
-
-    print(f"proxy_tls_intercepted: {all_intercepted}")
-
-    if not all_intercepted:
+    if not intercepted:
         print("STOP: Proxy interception check failed. Do NOT proceed with OAuth login.")
         return 1
 
