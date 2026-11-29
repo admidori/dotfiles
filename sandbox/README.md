@@ -96,39 +96,82 @@ internal access within the container boundary:
 
 ## Host Setup
 
-Use `sbx` v0.54.1 or later and verify that the host can run local Docker
-Sandboxes. On WSL without a Secret Service, `sbx` stores credentials in
-encrypted files under `${XDG_CONFIG_HOME:-$HOME/.config}/com.docker.sandboxes`.
-Keep this directory on the host with mode `0700`. Processes with your WSL
-user's file access can retrieve the stored credentials. Keep the directory
-outside the Git checkout used as the `--clone` source and outside every
-directory you share with a sandbox. The guest can read the source checkout,
-including untracked and ignored files.
+Use `sbx` v0.54.1 or later. On WSL without a running Secret Service, `sbx`
+automatically falls back to files protected by filesystem permissions under
+`${XDG_CONFIG_HOME:-$HOME/.config}/com.docker.sandboxes`. Keep this directory
+on the host with mode `0700`. Any process that can read those files can
+retrieve the stored credentials. Keep the directory outside the Git checkout
+used as the `--clone` source and outside every directory you share with a
+sandbox. The guest can read the source checkout, including untracked and
+ignored files.
 
-See [Docker's clone mode documentation](https://docs.docker.com/ai/sandboxes/security/isolation/#clone-mode).
+See [Docker's credential storage documentation](https://docs.docker.com/ai/sandboxes/configuration/credentials/#where-secrets-are-stored)
+and [Docker's clone mode documentation](https://docs.docker.com/ai/sandboxes/security/isolation/#clone-mode).
 
-Sign in as your normal WSL user, then verify access to the local daemon:
+Sign in to your Docker account as your normal WSL user and verify access to
+the local daemon:
 
 ```bash
 sbx login
 sbx ls
 ```
 
-See [Docker's credential storage documentation](https://docs.docker.com/ai/sandboxes/configuration/credentials/#where-secrets-are-stored).
+### Windows GitHub CLI and Git credentials
+
+The interactive WSL `gh` alias uses the Windows GitHub CLI when `gh.exe`
+is available at the standard installation path. For host Git over HTTPS,
+sign in from Windows and run `gh.exe auth status --hostname github.com` in
+Windows PowerShell. Confirm the active account is marked `(keyring)` for
+Windows Credential Manager before configuring Git. GitHub CLI can fall back to
+a plaintext file if Credential Manager is unavailable. If the active account
+uses a file or an environment variable, correct the credential source first.
+
+In WSL, add these entries to `~/.gitconfig.local`:
+
+```gitconfig
+[credential "https://github.com"]
+    helper =
+    helper = !'/mnt/c/Program Files/GitHub CLI/gh.exe' auth git-credential
+[credential "https://gist.github.com"]
+    helper =
+    helper = !'/mnt/c/Program Files/GitHub CLI/gh.exe' auth git-credential
+```
+
+If Windows Git cannot discover a repository from the WSL checkout, specify
+it explicitly, for example `gh repo view OWNER/REPO`.
+
+See [the GitHub CLI login documentation](https://cli.github.com/manual/gh_auth_login).
 
 ---
 
 ## Preflight for Antigravity OAuth
 
+### Approve the kit on the host
+
+Before the first detached task launch, run the
+[manual `sbx create` command](kits/antigravity-workload/README.md#manual-creation)
+with this workload and mixin from an interactive terminal on the host. Review
+and approve the Antigravity OAuth binding for the token endpoint and resource
+domains declared by the mixin. `sbx` reuses the saved binding for those domains
+and requests approval again if the kit introduces new domains.
+
+`sbx login` signs in to Docker. The Antigravity OAuth binding records a
+separate approval, and a usable Antigravity session is also required.
+Complete any sign-in prompted by `sbx` in the host browser. If `sbx` reports
+that the credential is unavailable and offers no host sign-in, resolve host
+authentication before launching `agy`.
+
+A detached task can reach `ready` with the credential withheld when approval
+is missing. Check the TLS route and the
+[Antigravity sentinels](#using-the-python-validation-helper) in the guest,
+then verify an authenticated Antigravity request before relying on the task.
+
+See [Docker's first-run approval documentation](https://docs.docker.com/ai/sandboxes/configuration/credentials/#first-run-approval).
+
 > [!CAUTION]
-> **DO NOT INSTRUCT OR PERFORM OAUTH LOGIN UNTIL PROXY INTERCEPTION IS CONFIRMED.**
->
-> Never execute an interactive browser OAuth login or paste API tokens inside
-> the sandbox. If the sbx proxy is not actively intercepting traffic, client
-> authentication requests could route directly to upstream services, bypassing
-> the proxy and leaking actual credentials.
->
-> Verify the `HTTPS_PROXY` connection for Antigravity before OAuth login.
+> Keep browser OAuth sign-in on the host. Never run an interactive OAuth
+> login or paste tokens inside the sandbox. Run the TLS preflight before
+> starting `agy` in the guest.
 
 ### Running the Preflight TLS Issuer Check
 
@@ -153,9 +196,6 @@ proxy_tls_intercepted: True
   honors the proxy, or that every filesystem path is free of secrets.
 - **If un-intercepted or mismatch:** The script prints `proxy_tls_intercepted: False`
   and exits `1`. **STOP IMMEDIATELY.** Do not initiate login or execute agent commands.
-- **OAuth Reuse:** When active OAuth sessions exist on the host, `sbx` prompts to
-  bind the sandbox to those credentials on startup. Reuse existing OAuth sessions
-  whenever available; distinguish initial host login from ordinary sandbox reuse.
 
 ---
 
@@ -383,69 +423,76 @@ all_sentinels_valid: True
 > Never inspect credential files with `cat`, `head`, `echo`, or substring searches.
 > Use `validate_credentials.py` to confirm sentinels safely.
 
-### GitHub Proxy Sentinel Verification
+### Optional GitHub Proxy Checks
 
-Verify that GitHub credentials inside the sandbox match only the documented proxy sentinel without printing token strings to logs or the terminal.
-
-On WSL, the interactive `gh` alias runs the Windows GitHub CLI from its
-standard installation path. For host Git over HTTPS, sign in with the
-Windows CLI and add these entries to `~/.gitconfig.local`:
-
-```gitconfig
-[credential "https://github.com"]
-    helper =
-    helper = !'/mnt/c/Program Files/GitHub CLI/gh.exe' auth git-credential
-[credential "https://gist.github.com"]
-    helper =
-    helper = !'/mnt/c/Program Files/GitHub CLI/gh.exe' auth git-credential
-```
-
-If Windows Git cannot discover a repository from the WSL checkout, specify
-the repository explicitly, for example `gh repo view OWNER/REPO`.
+Docker supports scoped GitHub secrets for local Sandboxes. This kit composition
+declares the Antigravity credential, and GitHub proxy authentication with this
+composition remains unverified. For tasks that need it, verify the actual
+Sandbox before relying on GitHub access. The host's Windows CLI uses its own
+credentials.
 
 #### Sandbox-Scoped GitHub Secret
 
-If a task needs GitHub access, run this on the host and enter a personal access
-token at the prompt:
+On the host, register a short-lived, fine-grained token by entering it at the
+prompt:
 
 ```bash
 sbx secret set github --sandbox my-task-sandbox
 ```
 
-Use a short-lived, fine-grained token limited to the repositories the task
-needs. Grant read-only permissions for read-only tasks. Grant write permissions
-only for operations explicitly approved by the operator. The host proxy uses
-the sandbox's public `gh` sentinel to authenticate requests with the token's
-permissions. Revoke the token when the task no longer needs access.
+Limit the token to the repositories and permissions the task needs. Grant
+write permissions only for operations the operator explicitly approves.
+Revoke the token when the task no longer needs access.
 
-See [GitHub's personal access token guidance](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens).
+See [Docker's GitHub CLI authentication documentation](https://docs.docker.com/ai/sandboxes/workflows/authentication/#github-cli)
+and [GitHub's personal access token guidance](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens).
 
 #### Secret-Free Sentinel Check
 
-Run an exact literal comparison that prints booleans only:
+Inside the sandbox, check the `GH_TOKEN` value and the token selected by the
+GitHub CLI for `github.com`. This prints one boolean and exits with status `1`
+if either value is missing or differs from the sentinel.
 
 ```bash
-# Check GH_TOKEN environment variable in the current session
-python3 -c 'import os; print("gh_token_sentinel_valid:", os.environ.get("GH_TOKEN") == "gho_sbxproxymanaged000000000000000000000")'
+python3 - <<'PY'
+import os
+import subprocess
 
-# Check gh CLI active token output
-python3 -c 'import subprocess; tok = subprocess.check_output(["gh", "auth", "token"], text=True).strip(); print("gh_auth_token_sentinel_valid:", tok == "gho_sbxproxymanaged000000000000000000000")'
+sentinel = "gho_sbxproxymanaged000000000000000000000"
+matches = os.environ.get("GH_TOKEN") == sentinel
+if matches:
+    try:
+        result = subprocess.run(
+            ["gh", "auth", "token", "--hostname", "github.com"],
+            capture_output=True, check=False,
+        )
+        matches = (
+            result.returncode == 0 and result.stdout.strip() == sentinel.encode("ascii")
+        )
+    except OSError:
+        matches = False
+print(f"github_proxy_sentinel_present: {matches}")
+raise SystemExit(0 if matches else 1)
+PY
 ```
 
-Both checks output strictly boolean status (`True` when proxy authentication is active).
+`True` confirms the local placeholders. Continue with the API check to verify
+that GitHub accepts authenticated requests through the proxy.
 
 #### Read-Only GitHub API Verification
 
-Test read-only API access through the proxy:
+After the sentinel check passes, check the authenticated account:
 
 ```bash
-gh api user
-gh api repos/<owner>/<repo>
+gh api --hostname github.com user --jq .login
 ```
 
-> [!NOTE]
-> **Live Verification is Designer-Owned:**
-> Live credential verification—including registering a sandbox-scoped secret, executing live GitHub API calls, and verifying that the public sentinel returns HTTP 401 when sent directly to GitHub without the proxy—is owned and performed by the designer. Implementer verification is restricted to mocked unit tests and static syntax/diff checks.
+Verify the returned login is the account associated with the scoped token.
+For a task that needs access to a private repository, also check access to
+that repository. A public repository response can succeed anonymously.
+
+The designer performs live verification. Implementers use mocked tests and
+static checks.
 
 ---
 
