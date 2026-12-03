@@ -14,6 +14,9 @@ link-ai: ## Create & update AI tool symbolic links only.
 unlink: ## Remove symbolic links created by this repo.
 	@cd installer && chmod +x unlink.sh && ./unlink.sh
 
+install-codex-policy: ## Install /etc/codex/requirements.toml policy explicitly.
+	@bash installer/install-codex-policy.sh
+
 # `docker run -t` allocates a pty. The suite ends by checking that an
 # interactive zsh loads cleanly, and a real interactive shell has a terminal.
 # Without one, anything touching zle warns (fzf's key bindings save and
@@ -25,7 +28,7 @@ test: ## Run the installer in a clean Debian container (needs Docker).
 	docker run --rm -t $(TEST_IMAGE)
 
 .DEFAULT_GOAL := help
-.PHONY: help install link link-ai unlink test
+.PHONY: help install link link-ai unlink test install-codex-policy
 
 help:  ## You can read help about this Makefile.
 	@echo "***admidori/dotfiles***"

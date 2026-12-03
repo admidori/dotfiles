@@ -171,6 +171,8 @@ check "guard rules test suite passes" \
   bash "$REPO_ROOT/installer/test-guard-rules.sh"
 check "worktree hooks test suite passes" \
   python3 -B "$REPO_ROOT/installer/test-worktree-hooks.py"
+check "outbound approvals test suite passes" \
+  python3 -B "$REPO_ROOT/installer/test-outbound-approvals.py"
 
 for cmd in betterleaks osv-scanner semgrep pre-commit; do
   check "$cmd is available" command -v "$cmd"

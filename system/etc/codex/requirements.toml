@@ -1,0 +1,51 @@
+# Codex CLI managed outbound command approval policy.
+# Requires explicit human approval for remote mutating commands, even under Auto-review.
+# Path: /etc/codex/requirements.toml (Linux)
+
+[rules]
+prefix_rules = [
+  # Git push and email operations
+  { pattern = [{ token = "git" }, { token = "push" }], decision = "prompt-user" },
+  { pattern = [{ token = "git" }, { token = "lfs" }, { token = "push" }], decision = "prompt-user" },
+  { pattern = [{ token = "git" }, { token = "send-email" }], decision = "prompt-user" },
+
+  # Remote shell and file transfer commands
+  { pattern = [{ any_of = ["ssh", "ssh.exe", "scp", "scp.exe", "sftp", "sftp.exe", "ssh-copy-id", "rsync"] }], decision = "prompt-user" },
+
+  # GitHub API
+  { pattern = [{ token = "gh" }, { token = "api" }], decision = "prompt-user" },
+
+  # GitHub Pull Requests
+  { pattern = [{ token = "gh" }, { token = "pr" }, { any_of = ["close", "comment", "create", "edit", "lock", "merge", "new", "ready", "reopen", "revert", "review", "unlock", "update-branch"] }], decision = "prompt-user" },
+
+  # GitHub Issues
+  { pattern = [{ token = "gh" }, { token = "issue" }, { any_of = ["close", "comment", "create", "delete", "develop", "edit", "lock", "new", "pin", "reopen", "transfer", "unlock", "unpin"] }], decision = "prompt-user" },
+  { pattern = [{ token = "gh" }, { token = "issue" }, { token = "artifact" }, { any_of = ["create", "delete", "edit", "new"] }], decision = "prompt-user" },
+
+  # GitHub Repositories
+  { pattern = [{ token = "gh" }, { token = "repo" }, { any_of = ["archive", "create", "delete", "edit", "fork", "new", "rename", "sync", "unarchive"] }], decision = "prompt-user" },
+  { pattern = [{ token = "gh" }, { token = "repo" }, { token = "deploy-key" }, { any_of = ["add", "delete"] }], decision = "prompt-user" },
+  { pattern = [{ token = "gh" }, { token = "repo" }, { token = "autolink" }, { any_of = ["create", "delete", "new"] }], decision = "prompt-user" },
+
+  # GitHub Releases
+  { pattern = [{ token = "gh" }, { token = "release" }, { any_of = ["create", "delete", "delete-asset", "edit", "new", "upload"] }], decision = "prompt-user" },
+
+  # GitHub Actions Workflows, Runs, and Cache
+  { pattern = [{ token = "gh" }, { token = "workflow" }, { any_of = ["disable", "enable", "run"] }], decision = "prompt-user" },
+  { pattern = [{ token = "gh" }, { token = "run" }, { any_of = ["cancel", "delete", "rerun"] }], decision = "prompt-user" },
+  { pattern = [{ token = "gh" }, { token = "cache" }, { token = "delete" }], decision = "prompt-user" },
+
+  # GitHub Labels, Secrets, Variables, and Gists
+  { pattern = [{ token = "gh" }, { token = "label" }, { any_of = ["clone", "create", "delete", "edit"] }], decision = "prompt-user" },
+  { pattern = [{ token = "gh" }, { token = "secret" }, { any_of = ["delete", "remove", "set"] }], decision = "prompt-user" },
+  { pattern = [{ token = "gh" }, { token = "variable" }, { any_of = ["delete", "remove", "set"] }], decision = "prompt-user" },
+  { pattern = [{ token = "gh" }, { token = "gist" }, { any_of = ["create", "delete", "edit", "new", "rename"] }], decision = "prompt-user" },
+
+  # GitHub Projects and Discussions
+  { pattern = [{ token = "gh" }, { token = "project" }, { any_of = ["close", "copy", "create", "delete", "edit", "field-create", "field-delete", "item-add", "item-archive", "item-create", "item-delete", "item-edit", "link", "mark-template", "unlink"] }], decision = "prompt-user" },
+  { pattern = [{ token = "gh" }, { token = "discussion" }, { any_of = ["comment", "create", "edit"] }], decision = "prompt-user" },
+
+  # GitHub Keys
+  { pattern = [{ token = "gh" }, { token = "ssh-key" }, { any_of = ["add", "delete"] }], decision = "prompt-user" },
+  { pattern = [{ token = "gh" }, { token = "gpg-key" }, { any_of = ["add", "delete"] }], decision = "prompt-user" },
+]
